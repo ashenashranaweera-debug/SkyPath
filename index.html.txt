@@ -1,0 +1,1616 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SkyPath - Real-Time Flight Tracking</title>
+    
+    <!-- External Libraries -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    
+    <style>
+        :root {
+            --primary-blue: #0ea5e9;
+            --sky-blue: #38bdf8;
+            --deep-blue: #0369a1;
+            --cloud-white: #f0f9ff;
+            --pure-white: #ffffff;
+            --text-dark: #0f172a;
+            --text-muted: #64748b;
+            --success: #10b981;
+            --warning: #f59e0b;
+            --danger: #ef4444;
+            --glass-bg: rgba(255, 255, 255, 0.85);
+            --shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06);
+            --shadow-lg: 0 20px 25px -5px rgba(0, 0, 0, 0.1), 0 10px 10px -5px rgba(0, 0, 0, 0.04);
+        }
+
+        [data-theme="dark"] {
+            --cloud-white: #0f172a;
+            --pure-white: #1e293b;
+            --text-dark: #f1f5f9;
+            --text-muted: #94a3b8;
+            --glass-bg: rgba(30, 41, 59, 0.9);
+        }
+
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Inter', sans-serif;
+            background: linear-gradient(135deg, #e0f2fe 0%, #f0f9ff 50%, #ffffff 100%);
+            color: var(--text-dark);
+            min-height: 100vh;
+            overflow-x: hidden;
+            transition: all 0.3s ease;
+        }
+
+        [data-theme="dark"] body {
+            background: linear-gradient(135deg, #0f172a 0%, #1e293b 50%, #0f172a 100%);
+        }
+
+        /* Animated Background Clouds */
+        .clouds {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+            z-index: -1;
+            overflow: hidden;
+        }
+
+        .cloud {
+            position: absolute;
+            background: rgba(255, 255, 255, 0.4);
+            border-radius: 100px;
+            opacity: 0.6;
+            animation: float 20s infinite ease-in-out;
+        }
+
+        [data-theme="dark"] .cloud {
+            background: rgba(56, 189, 248, 0.1);
+        }
+
+        .cloud:nth-child(1) { width: 100px; height: 40px; top: 20%; left: -100px; animation-duration: 25s; }
+        .cloud:nth-child(2) { width: 80px; height: 35px; top: 40%; left: -80px; animation-duration: 30s; animation-delay: 5s; }
+        .cloud:nth-child(3) { width: 120px; height: 45px; top: 60%; left: -120px; animation-duration: 35s; animation-delay: 10s; }
+
+        @keyframes float {
+            0% { transform: translateX(0) translateY(0); }
+            50% { transform: translateX(calc(100vw + 100px)) translateY(-20px); }
+            100% { transform: translateX(calc(100vw + 200px)) translateY(0); }
+        }
+
+        /* Navigation */
+        nav {
+            background: var(--glass-bg);
+            backdrop-filter: blur(12px);
+            border-bottom: 1px solid rgba(255, 255, 255, 0.3);
+            position: sticky;
+            top: 0;
+            z-index: 1000;
+            padding: 1rem 2rem;
+            box-shadow: var(--shadow);
+        }
+
+        .nav-container {
+            max-width: 1400px;
+            margin: 0 auto;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .logo {
+            display: flex;
+            align-items: center;
+            gap: 0.75rem;
+            font-size: 1.5rem;
+            font-weight: 700;
+            color: var(--primary-blue);
+            text-decoration: none;
+            transition: transform 0.3s ease;
+        }
+
+        .logo:hover {
+            transform: scale(1.05);
+        }
+
+        .logo i {
+            font-size: 1.75rem;
+            animation: pulse 2s infinite;
+        }
+
+        @keyframes pulse {
+            0%, 100% { transform: scale(1); }
+            50% { transform: scale(1.1); }
+        }
+
+        .nav-links {
+            display: flex;
+            gap: 2rem;
+            align-items: center;
+            list-style: none;
+        }
+
+        .nav-links a {
+            text-decoration: none;
+            color: var(--text-dark);
+            font-weight: 500;
+            position: relative;
+            padding: 0.5rem 0;
+            transition: color 0.3s ease;
+        }
+
+        .nav-links a::after {
+            content: '';
+            position: absolute;
+            bottom: 0;
+            left: 0;
+            width: 0;
+            height: 2px;
+            background: var(--primary-blue);
+            transition: width 0.3s ease;
+        }
+
+        .nav-links a:hover::after {
+            width: 100%;
+        }
+
+        .theme-toggle {
+            background: none;
+            border: none;
+            font-size: 1.25rem;
+            cursor: pointer;
+            color: var(--text-dark);
+            padding: 0.5rem;
+            border-radius: 50%;
+            transition: all 0.3s ease;
+        }
+
+        .theme-toggle:hover {
+            background: rgba(14, 165, 233, 0.1);
+            transform: rotate(180deg);
+        }
+
+        /* Main Container */
+        .container {
+            max-width: 1400px;
+            margin: 0 auto;
+            padding: 2rem;
+        }
+
+        /* Hero Section */
+        .hero {
+            text-align: center;
+            padding: 3rem 0;
+            animation: fadeInUp 0.8s ease;
+        }
+
+        @keyframes fadeInUp {
+            from {
+                opacity: 0;
+                transform: translateY(30px);
+            }
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
+        }
+
+        .hero h1 {
+            font-size: 3rem;
+            font-weight: 700;
+            margin-bottom: 1rem;
+            background: linear-gradient(135deg, var(--primary-blue), var(--deep-blue));
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            background-clip: text;
+        }
+
+        .hero p {
+            font-size: 1.25rem;
+            color: var(--text-muted);
+            max-width: 600px;
+            margin: 0 auto 2rem;
+        }
+
+        /* Search Section */
+        .search-section {
+            background: var(--glass-bg);
+            backdrop-filter: blur(12px);
+            border-radius: 20px;
+            padding: 2rem;
+            margin-bottom: 2rem;
+            box-shadow: var(--shadow-lg);
+            border: 1px solid rgba(255, 255, 255, 0.5);
+            animation: fadeInUp 0.8s ease 0.2s both;
+        }
+
+        .search-tabs {
+            display: flex;
+            gap: 1rem;
+            margin-bottom: 1.5rem;
+            border-bottom: 2px solid rgba(14, 165, 233, 0.1);
+        }
+
+        .tab-btn {
+            padding: 0.75rem 1.5rem;
+            border: none;
+            background: none;
+            color: var(--text-muted);
+            font-weight: 600;
+            cursor: pointer;
+            position: relative;
+            transition: all 0.3s ease;
+        }
+
+        .tab-btn.active {
+            color: var(--primary-blue);
+        }
+
+        .tab-btn.active::after {
+            content: '';
+            position: absolute;
+            bottom: -2px;
+            left: 0;
+            width: 100%;
+            height: 3px;
+            background: var(--primary-blue);
+            border-radius: 3px 3px 0 0;
+        }
+
+        .search-form {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            gap: 1rem;
+            align-items: end;
+        }
+
+        .input-group {
+            display: flex;
+            flex-direction: column;
+            gap: 0.5rem;
+        }
+
+        .input-group label {
+            font-size: 0.875rem;
+            font-weight: 600;
+            color: var(--text-muted);
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+        }
+
+        .input-group input,
+        .input-group select {
+            padding: 0.875rem 1rem;
+            border: 2px solid rgba(14, 165, 233, 0.2);
+            border-radius: 12px;
+            font-size: 1rem;
+            background: var(--pure-white);
+            color: var(--text-dark);
+            transition: all 0.3s ease;
+        }
+
+        .input-group input:focus,
+        .input-group select:focus {
+            outline: none;
+            border-color: var(--primary-blue);
+            box-shadow: 0 0 0 3px rgba(14, 165, 233, 0.1);
+        }
+
+        .search-btn {
+            background: linear-gradient(135deg, var(--primary-blue), var(--deep-blue));
+            color: white;
+            border: none;
+            padding: 0.875rem 2rem;
+            border-radius: 12px;
+            font-size: 1rem;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 0.5rem;
+            height: fit-content;
+        }
+
+        .search-btn:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 10px 20px -5px rgba(14, 165, 233, 0.4);
+        }
+
+        .search-btn:active {
+            transform: translateY(0);
+        }
+
+        /* Stats Bar */
+        .stats-bar {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            gap: 1.5rem;
+            margin-bottom: 2rem;
+            animation: fadeInUp 0.8s ease 0.4s both;
+        }
+
+        .stat-card {
+            background: var(--glass-bg);
+            backdrop-filter: blur(12px);
+            padding: 1.5rem;
+            border-radius: 16px;
+            box-shadow: var(--shadow);
+            border: 1px solid rgba(255, 255, 255, 0.5);
+            display: flex;
+            align-items: center;
+            gap: 1rem;
+            transition: transform 0.3s ease;
+        }
+
+        .stat-card:hover {
+            transform: translateY(-5px);
+        }
+
+        .stat-icon {
+            width: 50px;
+            height: 50px;
+            border-radius: 12px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 1.5rem;
+        }
+
+        .stat-icon.blue { background: rgba(14, 165, 233, 0.1); color: var(--primary-blue); }
+        .stat-icon.green { background: rgba(16, 185, 129, 0.1); color: var(--success); }
+        .stat-icon.orange { background: rgba(245, 158, 11, 0.1); color: var(--warning); }
+        .stat-icon.red { background: rgba(239, 68, 68, 0.1); color: var(--danger); }
+
+        .stat-info h3 {
+            font-size: 1.5rem;
+            font-weight: 700;
+            color: var(--text-dark);
+        }
+
+        .stat-info p {
+            font-size: 0.875rem;
+            color: var(--text-muted);
+        }
+
+        /* Map Section */
+        .map-section {
+            background: var(--glass-bg);
+            backdrop-filter: blur(12px);
+            border-radius: 20px;
+            padding: 1.5rem;
+            margin-bottom: 2rem;
+            box-shadow: var(--shadow-lg);
+            border: 1px solid rgba(255, 255, 255, 0.5);
+            animation: fadeInUp 0.8s ease 0.6s both;
+        }
+
+        .section-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 1rem;
+        }
+
+        .section-title {
+            font-size: 1.25rem;
+            font-weight: 600;
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+        }
+
+        .live-indicator {
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+            font-size: 0.875rem;
+            color: var(--success);
+            font-weight: 600;
+        }
+
+        .pulse-dot {
+            width: 8px;
+            height: 8px;
+            background: var(--success);
+            border-radius: 50%;
+            animation: pulse-dot 2s infinite;
+        }
+
+        @keyframes pulse-dot {
+            0%, 100% { opacity: 1; transform: scale(1); }
+            50% { opacity: 0.5; transform: scale(1.2); }
+        }
+
+        #map {
+            height: 500px;
+            border-radius: 12px;
+            z-index: 1;
+        }
+
+        /* Flights Grid */
+        .flights-section {
+            animation: fadeInUp 0.8s ease 0.8s both;
+        }
+
+        .flights-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(350px, 1fr));
+            gap: 1.5rem;
+            margin-top: 1.5rem;
+        }
+
+        .flight-card {
+            background: var(--glass-bg);
+            backdrop-filter: blur(12px);
+            border-radius: 16px;
+            padding: 1.5rem;
+            box-shadow: var(--shadow);
+            border: 1px solid rgba(255, 255, 255, 0.5);
+            transition: all 0.3s ease;
+            cursor: pointer;
+            position: relative;
+            overflow: hidden;
+        }
+
+        .flight-card::before {
+            content: '';
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 4px;
+            background: linear-gradient(90deg, var(--primary-blue), var(--sky-blue));
+            transform: scaleX(0);
+            transition: transform 0.3s ease;
+        }
+
+        .flight-card:hover {
+            transform: translateY(-5px);
+            box-shadow: var(--shadow-lg);
+        }
+
+        .flight-card:hover::before {
+            transform: scaleX(1);
+        }
+
+        .flight-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: start;
+            margin-bottom: 1rem;
+        }
+
+        .airline-info {
+            display: flex;
+            align-items: center;
+            gap: 0.75rem;
+        }
+
+        .airline-logo {
+            width: 40px;
+            height: 40px;
+            background: linear-gradient(135deg, var(--primary-blue), var(--sky-blue));
+            border-radius: 10px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: white;
+            font-weight: 700;
+            font-size: 0.875rem;
+        }
+
+        .airline-details h4 {
+            font-weight: 600;
+            color: var(--text-dark);
+        }
+
+        .airline-details p {
+            font-size: 0.875rem;
+            color: var(--text-muted);
+        }
+
+        .flight-status {
+            padding: 0.25rem 0.75rem;
+            border-radius: 20px;
+            font-size: 0.75rem;
+            font-weight: 700;
+            text-transform: uppercase;
+        }
+
+        .status-active { background: rgba(16, 185, 129, 0.1); color: var(--success); }
+        .status-delayed { background: rgba(245, 158, 11, 0.1); color: var(--warning); }
+        .status-landed { background: rgba(100, 116, 139, 0.1); color: var(--text-muted); }
+
+        .flight-route {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            margin: 1.5rem 0;
+            position: relative;
+        }
+
+        .airport {
+            text-align: center;
+        }
+
+        .airport-code {
+            font-size: 1.5rem;
+            font-weight: 700;
+            color: var(--text-dark);
+        }
+
+        .airport-city {
+            font-size: 0.875rem;
+            color: var(--text-muted);
+        }
+
+        .route-line {
+            flex: 1;
+            height: 2px;
+            background: rgba(14, 165, 233, 0.2);
+            margin: 0 1rem;
+            position: relative;
+        }
+
+        .route-line::after {
+            content: '\f072';
+            font-family: 'Font Awesome 6 Free';
+            font-weight: 900;
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%) rotate(90deg);
+            color: var(--primary-blue);
+            font-size: 1rem;
+            background: var(--glass-bg);
+            padding: 0 0.5rem;
+        }
+
+        .flight-times {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 1rem;
+            padding-top: 1rem;
+            border-top: 1px solid rgba(14, 165, 233, 0.1);
+        }
+
+        .time-block {
+            display: flex;
+            flex-direction: column;
+            gap: 0.25rem;
+        }
+
+        .time-label {
+            font-size: 0.75rem;
+            color: var(--text-muted);
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+        }
+
+        .time-value {
+            font-weight: 600;
+            color: var(--text-dark);
+        }
+
+        .time-value.delayed {
+            color: var(--danger);
+            text-decoration: line-through;
+            opacity: 0.7;
+        }
+
+        .time-value.new-time {
+            color: var(--warning);
+        }
+
+        /* Modal */
+        .modal {
+            display: none;
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0, 0, 0, 0.5);
+            backdrop-filter: blur(5px);
+            z-index: 2000;
+            justify-content: center;
+            align-items: center;
+            padding: 2rem;
+        }
+
+        .modal.active {
+            display: flex;
+            animation: fadeIn 0.3s ease;
+        }
+
+        @keyframes fadeIn {
+            from { opacity: 0; }
+            to { opacity: 1; }
+        }
+
+        .modal-content {
+            background: var(--glass-bg);
+            backdrop-filter: blur(20px);
+            border-radius: 24px;
+            max-width: 800px;
+            width: 100%;
+            max-height: 90vh;
+            overflow-y: auto;
+            box-shadow: var(--shadow-lg);
+            border: 1px solid rgba(255, 255, 255, 0.5);
+            animation: slideUp 0.3s ease;
+        }
+
+        @keyframes slideUp {
+            from { transform: translateY(50px); opacity: 0; }
+            to { transform: translateY(0); opacity: 1; }
+        }
+
+        .modal-header {
+            padding: 2rem;
+            border-bottom: 1px solid rgba(14, 165, 233, 0.1);
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .close-btn {
+            background: none;
+            border: none;
+            font-size: 1.5rem;
+            cursor: pointer;
+            color: var(--text-muted);
+            width: 40px;
+            height: 40px;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            transition: all 0.3s ease;
+        }
+
+        .close-btn:hover {
+            background: rgba(14, 165, 233, 0.1);
+            color: var(--primary-blue);
+            transform: rotate(90deg);
+        }
+
+        .modal-body {
+            padding: 2rem;
+        }
+
+        .detail-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            gap: 1.5rem;
+            margin-top: 1.5rem;
+        }
+
+        .detail-item {
+            background: rgba(14, 165, 233, 0.05);
+            padding: 1rem;
+            border-radius: 12px;
+        }
+
+        .detail-label {
+            font-size: 0.875rem;
+            color: var(--text-muted);
+            margin-bottom: 0.25rem;
+        }
+
+        .detail-value {
+            font-size: 1.125rem;
+            font-weight: 600;
+            color: var(--text-dark);
+        }
+
+        /* Loading State */
+        .loading {
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            padding: 3rem;
+            gap: 0.5rem;
+        }
+
+        .loading-dot {
+            width: 12px;
+            height: 12px;
+            background: var(--primary-blue);
+            border-radius: 50%;
+            animation: bounce 1.4s infinite ease-in-out both;
+        }
+
+        .loading-dot:nth-child(1) { animation-delay: -0.32s; }
+        .loading-dot:nth-child(2) { animation-delay: -0.16s; }
+
+        @keyframes bounce {
+            0%, 80%, 100% { transform: scale(0); }
+            40% { transform: scale(1); }
+        }
+
+        /* Toast Notifications */
+        .toast-container {
+            position: fixed;
+            top: 100px;
+            right: 2rem;
+            z-index: 3000;
+            display: flex;
+            flex-direction: column;
+            gap: 1rem;
+        }
+
+        .toast {
+            background: var(--glass-bg);
+            backdrop-filter: blur(12px);
+            padding: 1rem 1.5rem;
+            border-radius: 12px;
+            box-shadow: var(--shadow-lg);
+            border-left: 4px solid var(--primary-blue);
+            display: flex;
+            align-items: center;
+            gap: 0.75rem;
+            animation: slideInRight 0.3s ease;
+            min-width: 300px;
+        }
+
+        @keyframes slideInRight {
+            from { transform: translateX(100%); opacity: 0; }
+            to { transform: translateX(0); opacity: 1; }
+        }
+
+        .toast.success { border-left-color: var(--success); }
+        .toast.warning { border-left-color: var(--warning); }
+        .toast.error { border-left-color: var(--danger); }
+
+        /* Responsive */
+        @media (max-width: 768px) {
+            .hero h1 { font-size: 2rem; }
+            .nav-links { display: none; }
+            .flights-grid { grid-template-columns: 1fr; }
+            #map { height: 300px; }
+            .search-form { grid-template-columns: 1fr; }
+        }
+
+        /* Page Sections */
+        .page-section {
+            display: none;
+            animation: fadeInUp 0.5s ease;
+        }
+
+        .page-section.active {
+            display: block;
+        }
+
+        .about-content {
+            background: var(--glass-bg);
+            backdrop-filter: blur(12px);
+            border-radius: 20px;
+            padding: 3rem;
+            margin-top: 2rem;
+            box-shadow: var(--shadow-lg);
+        }
+
+        .feature-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+            gap: 2rem;
+            margin-top: 2rem;
+        }
+
+        .feature-card {
+            text-align: center;
+            padding: 2rem;
+            background: rgba(14, 165, 233, 0.05);
+            border-radius: 16px;
+            transition: transform 0.3s ease;
+        }
+
+        .feature-card:hover {
+            transform: translateY(-5px);
+        }
+
+        .feature-icon {
+            font-size: 3rem;
+            color: var(--primary-blue);
+            margin-bottom: 1rem;
+        }
+    </style>
+<base target="_blank">
+</head>
+<body>
+    <!-- Animated Background -->
+    <div class="clouds">
+        <div class="cloud"></div>
+        <div class="cloud"></div>
+        <div class="cloud"></div>
+    </div>
+
+    <!-- Navigation -->
+    <nav>
+        <div class="nav-container">
+            <a href="#" class="logo" onclick="showPage('home')">
+                <i class="fas fa-plane-departure"></i>
+                SkyPath
+            </a>
+            <ul class="nav-links">
+                <li><a href="#" onclick="showPage('home')" class="nav-link">Track Flights</a></li>
+                <li><a href="#" onclick="showPage('flights')" class="nav-link">All Flights</a></li>
+                <li><a href="#" onclick="showPage('about')" class="nav-link">About</a></li>
+                <li><button class="theme-toggle" onclick="toggleTheme()">
+                    <i class="fas fa-moon" id="theme-icon"></i>
+                </button></li>
+            </ul>
+        </div>
+    </nav>
+
+    <!-- Toast Container -->
+    <div class="toast-container" id="toastContainer"></div>
+
+    <!-- Home Page -->
+    <div id="home" class="page-section active">
+        <div class="container">
+            <div class="hero">
+                <h1>Track Flights in Real-Time</h1>
+                <p>Monitor live air traffic, track flight status, and explore routes worldwide with SkyPath's advanced flight tracking technology.</p>
+            </div>
+
+            <!-- Search Section -->
+            <div class="search-section">
+                <div class="search-tabs">
+                    <button class="tab-btn active" onclick="switchTab('flight')">Flight Number</button>
+                    <button class="tab-btn" onclick="switchTab('route')">Route</button>
+                    <button class="tab-btn" onclick="switchTab('airline')">Airline</button>
+                </div>
+                
+                <form class="search-form" id="searchForm" onsubmit="handleSearch(event)">
+                    <div class="input-group" id="flightInput">
+                        <label>Flight Number</label>
+                        <input type="text" placeholder="e.g., BA2490" id="flightNumber">
+                    </div>
+                    <div class="input-group" id="routeInputs" style="display: none;">
+                        <label>From</label>
+                        <input type="text" placeholder="Departure Airport" id="departureAirport">
+                    </div>
+                    <div class="input-group" id="routeInputs2" style="display: none;">
+                        <label>To</label>
+                        <input type="text" placeholder="Arrival Airport" id="arrivalAirport">
+                    </div>
+                    <div class="input-group" id="airlineInput" style="display: none;">
+                        <label>Airline</label>
+                        <select id="airlineSelect">
+                            <option value="">Select Airline</option>
+                            <option value="AA">American Airlines</option>
+                            <option value="BA">British Airways</option>
+                            <option value="LH">Lufthansa</option>
+                            <option value="AF">Air France</option>
+                            <option value="EK">Emirates</option>
+                            <option value="DL">Delta Airlines</option>
+                        </select>
+                    </div>
+                    <button type="submit" class="search-btn">
+                        <i class="fas fa-search"></i>
+                        Search Flights
+                    </button>
+                </form>
+            </div>
+
+            <!-- Stats Bar -->
+            <div class="stats-bar">
+                <div class="stat-card">
+                    <div class="stat-icon blue">
+                        <i class="fas fa-plane"></i>
+                    </div>
+                    <div class="stat-info">
+                        <h3 id="activeFlights">2,847</h3>
+                        <p>Active Flights</p>
+                    </div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-icon green">
+                        <i class="fas fa-check-circle"></i>
+                    </div>
+                    <div class="stat-info">
+                        <h3 id="onTimeFlights">92%</h3>
+                        <p>On Time</p>
+                    </div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-icon orange">
+                        <i class="fas fa-clock"></i>
+                    </div>
+                    <div class="stat-info">
+                        <h3 id="delayedFlights">156</h3>
+                        <p>Delayed</p>
+                    </div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-icon red">
+                        <i class="fas fa-exclamation-triangle"></i>
+                    </div>
+                    <div class="stat-info">
+                        <h3 id="cancelledFlights">12</h3>
+                        <p>Cancelled</p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Map Section -->
+            <div class="map-section">
+                <div class="section-header">
+                    <h2 class="section-title">
+                        <i class="fas fa-map-marked-alt"></i>
+                        Live Flight Map
+                    </h2>
+                    <div class="live-indicator">
+                        <div class="pulse-dot"></div>
+                        <span>Live Updates</span>
+                    </div>
+                </div>
+                <div id="map"></div>
+            </div>
+
+            <!-- Recent Flights -->
+            <div class="flights-section">
+                <div class="section-header">
+                    <h2 class="section-title">
+                        <i class="fas fa-list"></i>
+                        Recent Flights
+                    </h2>
+                </div>
+                <div class="flights-grid" id="flightsGrid">
+                    <!-- Flights will be populated by JavaScript -->
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- All Flights Page -->
+    <div id="flights" class="page-section">
+        <div class="container">
+            <div class="hero">
+                <h1>All Flights</h1>
+                <p>Browse and filter all active flights worldwide.</p>
+            </div>
+            
+            <div class="search-section">
+                <div class="search-form">
+                    <div class="input-group">
+                        <label>Filter by Status</label>
+                        <select id="statusFilter" onchange="filterFlights()">
+                            <option value="all">All Statuses</option>
+                            <option value="active">Active</option>
+                            <option value="delayed">Delayed</option>
+                            <option value="landed">Landed</option>
+                        </select>
+                    </div>
+                    <div class="input-group">
+                        <label>Sort by</label>
+                        <select id="sortFilter" onchange="sortFlights()">
+                            <option value="time">Departure Time</option>
+                            <option value="airline">Airline</option>
+                            <option value="status">Status</option>
+                        </select>
+                    </div>
+                </div>
+            </div>
+
+            <div class="flights-grid" id="allFlightsGrid">
+                <!-- All flights will be populated here -->
+            </div>
+        </div>
+    </div>
+
+    <!-- About Page -->
+    <div id="about" class="page-section">
+        <div class="container">
+            <div class="hero">
+                <h1>About SkyPath</h1>
+                <p>Your trusted companion for real-time flight tracking and aviation intelligence.</p>
+            </div>
+            
+            <div class="about-content">
+                <h2>Why Choose SkyPath?</h2>
+                <p style="margin-top: 1rem; color: var(--text-muted); line-height: 1.8;">
+                    SkyPath is a cutting-edge flight tracking platform that provides real-time aircraft tracking, 
+                    flight status updates, and aviation data. Our platform combines advanced mapping technology 
+                    with comprehensive flight data to deliver an unparalleled tracking experience.
+                </p>
+
+                <div class="feature-grid">
+                    <div class="feature-card">
+                        <div class="feature-icon">
+                            <i class="fas fa-satellite-dish"></i>
+                        </div>
+                        <h3>Real-Time Tracking</h3>
+                        <p>Track flights live with updates every few seconds using ADS-B technology.</p>
+                    </div>
+                    <div class="feature-card">
+                        <div class="feature-icon">
+                            <i class="fas fa-globe"></i>
+                        </div>
+                        <h3>Global Coverage</h3>
+                        <p>Monitor flights across all continents with worldwide airport coverage.</p>
+                    </div>
+                    <div class="feature-card">
+                        <div class="feature-icon">
+                            <i class="fas fa-bell"></i>
+                        </div>
+                        <h3>Smart Alerts</h3>
+                        <p>Receive instant notifications for delays, gate changes, and arrivals.</p>
+                    </div>
+                    <div class="feature-card">
+                        <div class="feature-icon">
+                            <i class="fas fa-mobile-alt"></i>
+                        </div>
+                        <h3>Mobile Ready</h3>
+                        <p>Access flight information anywhere with our responsive design.</p>
+                    </div>
+                </div>
+
+                <div style="margin-top: 3rem; padding-top: 2rem; border-top: 1px solid rgba(14, 165, 233, 0.1);">
+                    <h3>Contact Us</h3>
+                    <p style="margin-top: 1rem; color: var(--text-muted);">
+                        <i class="fas fa-envelope" style="margin-right: 0.5rem;"></i>
+                        support@skypath.com<br>
+                        <i class="fas fa-phone" style="margin-right: 0.5rem;"></i>
+                        +1 (555) 123-4567
+                    </p>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Flight Detail Modal -->
+    <div class="modal" id="flightModal">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h2 id="modalFlightTitle">Flight Details</h2>
+                <button class="close-btn" onclick="closeModal()">
+                    <i class="fas fa-times"></i>
+                </button>
+            </div>
+            <div class="modal-body" id="modalBody">
+                <!-- Modal content populated by JS -->
+            </div>
+        </div>
+    </div>
+
+    <!-- Scripts -->
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script>
+        // Global State
+        let map;
+        let flightMarkers = [];
+        let flights = [];
+        let currentTab = 'flight';
+        let updateInterval;
+
+        // Initialize
+        document.addEventListener('DOMContentLoaded', () => {
+            initMap();
+            generateSampleFlights();
+            renderFlights();
+            startRealTimeUpdates();
+            loadTheme();
+        });
+
+        // Theme Management
+        function toggleTheme() {
+            const html = document.documentElement;
+            const icon = document.getElementById('theme-icon');
+            
+            if (html.getAttribute('data-theme') === 'dark') {
+                html.removeAttribute('data-theme');
+                icon.classList.remove('fa-sun');
+                icon.classList.add('fa-moon');
+                localStorage.setItem('theme', 'light');
+            } else {
+                html.setAttribute('data-theme', 'dark');
+                icon.classList.remove('fa-moon');
+                icon.classList.add('fa-sun');
+                localStorage.setItem('theme', 'dark');
+            }
+        }
+
+        function loadTheme() {
+            const savedTheme = localStorage.getItem('theme');
+            if (savedTheme === 'dark') {
+                document.documentElement.setAttribute('data-theme', 'dark');
+                document.getElementById('theme-icon').classList.remove('fa-moon');
+                document.getElementById('theme-icon').classList.add('fa-sun');
+            }
+        }
+
+        // Navigation
+        function showPage(pageName) {
+            document.querySelectorAll('.page-section').forEach(section => {
+                section.classList.remove('active');
+            });
+            document.getElementById(pageName).classList.add('active');
+            
+            if (pageName === 'flights') {
+                renderAllFlights();
+            }
+            
+            window.scrollTo(0, 0);
+        }
+
+        // Map Initialization
+        function initMap() {
+            map = L.map('map').setView([20, 0], 2);
+            
+            L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+                attribution: '© OpenStreetMap contributors',
+                maxZoom: 18
+            }).addTo(map);
+
+            // Add animated plane icons
+            updateMapFlights();
+        }
+
+        // Sample Flight Data Generation
+        function generateSampleFlights() {
+            const airlines = [
+                { code: 'BA', name: 'British Airways', color: '#0ea5e9' },
+                { code: 'AA', name: 'American Airlines', color: '#ef4444' },
+                { code: 'LH', name: 'Lufthansa', color: '#f59e0b' },
+                { code: 'AF', name: 'Air France', color: '#6366f1' },
+                { code: 'EK', name: 'Emirates', color: '#10b981' },
+                { code: 'DL', name: 'Delta Airlines', color: '#8b5cf6' }
+            ];
+
+            const airports = [
+                { code: 'JFK', city: 'New York', lat: 40.6413, lng: -73.7781 },
+                { code: 'LHR', city: 'London', lat: 51.4700, lng: -0.4543 },
+                { code: 'CDG', city: 'Paris', lat: 49.0097, lng: 2.5479 },
+                { code: 'DXB', city: 'Dubai', lat: 25.2532, lng: 55.3657 },
+                { code: 'HND', city: 'Tokyo', lat: 35.5494, lng: 139.7798 },
+                { code: 'SIN', city: 'Singapore', lat: 1.3644, lng: 103.9915 },
+                { code: 'LAX', city: 'Los Angeles', lat: 33.9416, lng: -118.4085 },
+                { code: 'SYD', city: 'Sydney', lat: -33.9399, lng: 151.1753 }
+            ];
+
+            const statuses = ['active', 'active', 'active', 'delayed', 'landed'];
+
+            for (let i = 0; i < 12; i++) {
+                const airline = airlines[Math.floor(Math.random() * airlines.length)];
+                const depAirport = airports[Math.floor(Math.random() * airports.length)];
+                let arrAirport = airports[Math.floor(Math.random() * airports.length)];
+                
+                while (arrAirport === depAirport) {
+                    arrAirport = airports[Math.floor(Math.random() * airports.length)];
+                }
+
+                const status = statuses[Math.floor(Math.random() * statuses.length)];
+                const flightNum = `${airline.code}${Math.floor(100 + Math.random() * 9000)}`;
+                
+                const depTime = new Date();
+                depTime.setHours(depTime.getHours() + Math.floor(Math.random() * 12) - 2);
+                
+                const arrTime = new Date(depTime);
+                arrTime.setHours(arrTime.getHours() + Math.floor(6 + Math.random() * 8));
+                
+                const progress = Math.random();
+                const currentLat = depAirport.lat + (arrAirport.lat - depAirport.lat) * progress;
+                const currentLng = depAirport.lng + (arrAirport.lng - depAirport.lng) * progress;
+
+                flights.push({
+                    id: i,
+                    flightNumber: flightNum,
+                    airline: airline.name,
+                    airlineCode: airline.code,
+                    status: status,
+                    departure: depAirport,
+                    arrival: arrAirport,
+                    scheduledDep: depTime,
+                    scheduledArr: arrTime,
+                    actualDep: status === 'delayed' ? new Date(depTime.getTime() + 30*60000) : depTime,
+                    actualArr: status === 'delayed' ? new Date(arrTime.getTime() + 30*60000) : arrTime,
+                    gate: `A${Math.floor(1 + Math.random() * 20)}`,
+                    terminal: Math.floor(1 + Math.random() * 5),
+                    aircraft: ['Boeing 777', 'Airbus A350', 'Boeing 787', 'Airbus A380'][Math.floor(Math.random() * 4)],
+                    altitude: Math.floor(30000 + Math.random() * 10000),
+                    speed: Math.floor(450 + Math.random() * 200),
+                    position: { lat: currentLat, lng: currentLng },
+                    progress: progress
+                });
+            }
+        }
+
+        // Render Flight Cards
+        function renderFlights() {
+            const grid = document.getElementById('flightsGrid');
+            grid.innerHTML = flights.slice(0, 6).map(flight => createFlightCard(flight)).join('');
+        }
+
+        function createFlightCard(flight) {
+            const statusClass = `status-${flight.status}`;
+            const statusText = flight.status.charAt(0).toUpperCase() + flight.status.slice(1);
+            
+            const depTime = flight.status === 'delayed' ? 
+                `<span class="time-value delayed">${formatTime(flight.scheduledDep)}</span>
+                 <span class="time-value new-time">${formatTime(flight.actualDep)}</span>` :
+                `<span class="time-value">${formatTime(flight.scheduledDep)}</span>`;
+
+            return `
+                <div class="flight-card" onclick="showFlightDetail(${flight.id})">
+                    <div class="flight-header">
+                        <div class="airline-info">
+                            <div class="airline-logo">${flight.airlineCode}</div>
+                            <div class="airline-details">
+                                <h4>${flight.airline}</h4>
+                                <p>${flight.flightNumber}</p>
+                            </div>
+                        </div>
+                        <span class="flight-status ${statusClass}">${statusText}</span>
+                    </div>
+                    
+                    <div class="flight-route">
+                        <div class="airport">
+                            <div class="airport-code">${flight.departure.code}</div>
+                            <div class="airport-city">${flight.departure.city}</div>
+                        </div>
+                        <div class="route-line"></div>
+                        <div class="airport">
+                            <div class="airport-code">${flight.arrival.code}</div>
+                            <div class="airport-city">${flight.arrival.city}</div>
+                        </div>
+                    </div>
+                    
+                    <div class="flight-times">
+                        <div class="time-block">
+                            <span class="time-label">Departure</span>
+                            ${depTime}
+                        </div>
+                        <div class="time-block">
+                            <span class="time-label">Arrival</span>
+                            <span class="time-value">${formatTime(flight.scheduledArr)}</span>
+                        </div>
+                    </div>
+                </div>
+            `;
+        }
+
+        function formatTime(date) {
+            return date.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' });
+        }
+
+        // Map Updates
+        function updateMapFlights() {
+            // Clear existing markers
+            flightMarkers.forEach(marker => map.removeLayer(marker));
+            flightMarkers = [];
+
+            flights.forEach(flight => {
+                if (flight.status !== 'landed') {
+                    const planeIcon = L.divIcon({
+                        html: `<i class="fas fa-plane" style="color: ${getAirlineColor(flight.airlineCode)}; font-size: 20px; transform: rotate(${calculateBearing(flight)}deg);"></i>`,
+                        className: 'plane-marker',
+                        iconSize: [20, 20]
+                    });
+
+                    const marker = L.marker([flight.position.lat, flight.position.lng], { icon: planeIcon })
+                        .addTo(map)
+                        .bindPopup(`
+                            <div style="font-family: Inter, sans-serif;">
+                                <strong>${flight.flightNumber}</strong><br>
+                                ${flight.airline}<br>
+                                ${flight.departure.code} → ${flight.arrival.code}<br>
+                                Alt: ${flight.altitude}ft | Spd: ${flight.speed}kts
+                            </div>
+                        `);
+                    
+                    flightMarkers.push(marker);
+
+                    // Draw flight path
+                    const latlngs = [
+                        [flight.departure.lat, flight.departure.lng],
+                        [flight.position.lat, flight.position.lng]
+                    ];
+                    
+                    const polyline = L.polyline(latlngs, {
+                        color: getAirlineColor(flight.airlineCode),
+                        weight: 2,
+                        opacity: 0.6,
+                        dashArray: '5, 10'
+                    }).addTo(map);
+                    
+                    flightMarkers.push(polyline);
+                }
+            });
+        }
+
+        function getAirlineColor(code) {
+            const colors = {
+                'BA': '#0ea5e9',
+                'AA': '#ef4444',
+                'LH': '#f59e0b',
+                'AF': '#6366f1',
+                'EK': '#10b981',
+                'DL': '#8b5cf6'
+            };
+            return colors[code] || '#0ea5e9';
+        }
+
+        function calculateBearing(flight) {
+            const dLon = flight.arrival.lng - flight.departure.lng;
+            const y = Math.sin(dLon) * Math.cos(flight.arrival.lat);
+            const x = Math.cos(flight.departure.lat) * Math.sin(flight.arrival.lat) -
+                     Math.sin(flight.departure.lat) * Math.cos(flight.arrival.lat) * Math.cos(dLon);
+            const bearing = Math.atan2(y, x) * (180 / Math.PI);
+            return (bearing + 360) % 360;
+        }
+
+        // Real-time Updates
+        function startRealTimeUpdates() {
+            updateInterval = setInterval(() => {
+                // Update flight positions
+                flights.forEach(flight => {
+                    if (flight.status === 'active') {
+                        flight.progress += 0.01;
+                        if (flight.progress >= 1) {
+                            flight.status = 'landed';
+                            showToast(`${flight.flightNumber} has landed at ${flight.arrival.city}`, 'success');
+                        } else {
+                            flight.position.lat = flight.departure.lat + (flight.arrival.lat - flight.departure.lat) * flight.progress;
+                            flight.position.lng = flight.departure.lng + (flight.arrival.lng - flight.departure.lng) * flight.progress;
+                            flight.altitude += Math.floor(Math.random() * 100 - 50);
+                        }
+                    }
+                });
+
+                // Update stats
+                updateStats();
+                
+                // Update UI
+                if (document.getElementById('home').classList.contains('active')) {
+                    updateMapFlights();
+                    renderFlights();
+                }
+            }, 5000);
+        }
+
+        function updateStats() {
+            const active = flights.filter(f => f.status === 'active').length;
+            const delayed = flights.filter(f => f.status === 'delayed').length;
+            const landed = flights.filter(f => f.status === 'landed').length;
+            
+            document.getElementById('activeFlights').textContent = active + 2847;
+            document.getElementById('delayedFlights').textContent = delayed + 156;
+            document.getElementById('onTimeFlights').textContent = Math.round((active / (active + delayed)) * 100) + '%';
+        }
+
+        // Search Functionality
+        function switchTab(tab) {
+            currentTab = tab;
+            document.querySelectorAll('.tab-btn').forEach(btn => btn.classList.remove('active'));
+            event.target.classList.add('active');
+
+            document.getElementById('flightInput').style.display = 'none';
+            document.getElementById('routeInputs').style.display = 'none';
+            document.getElementById('routeInputs2').style.display = 'none';
+            document.getElementById('airlineInput').style.display = 'none';
+
+            if (tab === 'flight') {
+                document.getElementById('flightInput').style.display = 'flex';
+            } else if (tab === 'route') {
+                document.getElementById('routeInputs').style.display = 'flex';
+                document.getElementById('routeInputs2').style.display = 'flex';
+            } else if (tab === 'airline') {
+                document.getElementById('airlineInput').style.display = 'flex';
+            }
+        }
+
+        function handleSearch(e) {
+            e.preventDefault();
+            let filtered = flights;
+
+            if (currentTab === 'flight') {
+                const num = document.getElementById('flightNumber').value.toUpperCase();
+                filtered = flights.filter(f => f.flightNumber.includes(num));
+            } else if (currentTab === 'route') {
+                const dep = document.getElementById('departureAirport').value.toUpperCase();
+                const arr = document.getElementById('arrivalAirport').value.toUpperCase();
+                filtered = flights.filter(f => 
+                    f.departure.code.includes(dep) && f.arrival.code.includes(arr)
+                );
+            } else if (currentTab === 'airline') {
+                const airline = document.getElementById('airlineSelect').value;
+                filtered = flights.filter(f => f.airlineCode === airline);
+            }
+
+            const grid = document.getElementById('flightsGrid');
+            if (filtered.length === 0) {
+                grid.innerHTML = '<div style="grid-column: 1/-1; text-align: center; padding: 3rem; color: var(--text-muted);">No flights found matching your criteria.</div>';
+            } else {
+                grid.innerHTML = filtered.map(f => createFlightCard(f)).join('');
+            }
+
+            showToast(`Found ${filtered.length} flights`, 'success');
+        }
+
+        // Flight Details Modal
+        function showFlightDetail(id) {
+            const flight = flights.find(f => f.id === id);
+            if (!flight) return;
+
+            document.getElementById('modalFlightTitle').textContent = `${flight.flightNumber} - ${flight.airline}`;
+            
+            const statusColor = flight.status === 'active' ? 'var(--success)' : 
+                               flight.status === 'delayed' ? 'var(--warning)' : 'var(--text-muted)';
+            
+            document.getElementById('modalBody').innerHTML = `
+                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 2rem;">
+                    <div style="font-size: 1.25rem; font-weight: 600; color: ${statusColor}; text-transform: uppercase;">
+                        ${flight.status}
+                    </div>
+                    <div style="color: var(--text-muted);">
+                        <i class="fas fa-plane"></i> ${flight.aircraft}
+                    </div>
+                </div>
+
+                <div class="flight-route" style="margin: 2rem 0;">
+                    <div class="airport" style="text-align: left;">
+                        <div style="font-size: 2rem; font-weight: 700;">${flight.departure.code}</div>
+                        <div style="color: var(--text-muted);">${flight.departure.city}</div>
+                        <div style="margin-top: 0.5rem; font-size: 0.875rem;">
+                            <i class="fas fa-clock"></i> ${formatTime(flight.actualDep)}
+                        </div>
+                        <div style="font-size: 0.875rem; color: var(--text-muted);">
+                            Terminal ${flight.terminal}, Gate ${flight.gate}
+                        </div>
+                    </div>
+                    <div class="route-line" style="flex: 1; margin: 0 2rem;">
+                        <div style="text-align: center; color: var(--primary-blue);">
+                            <i class="fas fa-plane"></i>
+                            <div style="font-size: 0.75rem; margin-top: 0.5rem;">
+                                ${Math.round(flight.progress * 100)}% Complete
+                            </div>
+                        </div>
+                    </div>
+                    <div class="airport" style="text-align: right;">
+                        <div style="font-size: 2rem; font-weight: 700;">${flight.arrival.code}</div>
+                        <div style="color: var(--text-muted);">${flight.arrival.city}</div>
+                        <div style="margin-top: 0.5rem; font-size: 0.875rem;">
+                            <i class="fas fa-clock"></i> ${formatTime(flight.actualArr)}
+                        </div>
+                    </div>
+                </div>
+
+                <div class="detail-grid">
+                    <div class="detail-item">
+                        <div class="detail-label">Altitude</div>
+                        <div class="detail-value">${flight.altitude.toLocaleString()} ft</div>
+                    </div>
+                    <div class="detail-item">
+                        <div class="detail-label">Speed</div>
+                        <div class="detail-value">${flight.speed} kts</div>
+                    </div>
+                    <div class="detail-item">
+                        <div class="detail-label">Aircraft</div>
+                        <div class="detail-value">${flight.aircraft}</div>
+                    </div>
+                    <div class="detail-item">
+                        <div class="detail-label">Duration</div>
+                        <div class="detail-value">${Math.round((flight.actualArr - flight.actualDep) / 3600000)}h ${Math.round(((flight.actualArr - flight.actualDep) % 3600000) / 60000)}m</div>
+                    </div>
+                </div>
+
+                <div style="margin-top: 2rem; padding-top: 2rem; border-top: 1px solid rgba(14, 165, 233, 0.1);">
+                    <h3 style="margin-bottom: 1rem;">Flight Path</h3>
+                    <div id="detailMap" style="height: 300px; border-radius: 12px; background: #e0f2fe;"></div>
+                </div>
+            `;
+
+            document.getElementById('flightModal').classList.add('active');
+            
+            // Initialize mini map in modal
+            setTimeout(() => {
+                const detailMap = L.map('detailMap').setView([flight.position.lat, flight.position.lng], 4);
+                L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png').addTo(detailMap);
+                
+                L.marker([flight.departure.lat, flight.departure.lng]).addTo(detailMap)
+                    .bindPopup('Departure: ' + flight.departure.city);
+                L.marker([flight.arrival.lat, flight.arrival.lng]).addTo(detailMap)
+                    .bindPopup('Arrival: ' + flight.arrival.city);
+                
+                const latlngs = [
+                    [flight.departure.lat, flight.departure.lng],
+                    [flight.arrival.lat, flight.arrival.lng]
+                ];
+                L.polyline(latlngs, {color: getAirlineColor(flight.airlineCode), weight: 3}).addTo(detailMap);
+            }, 100);
+        }
+
+        function closeModal() {
+            document.getElementById('flightModal').classList.remove('active');
+        }
+
+        // All Flights Page
+        function renderAllFlights() {
+            const grid = document.getElementById('allFlightsGrid');
+            grid.innerHTML = flights.map(f => createFlightCard(f)).join('');
+        }
+
+        function filterFlights() {
+            const status = document.getElementById('statusFilter').value;
+            let filtered = status === 'all' ? flights : flights.filter(f => f.status === status);
+            document.getElementById('allFlightsGrid').innerHTML = filtered.map(f => createFlightCard(f)).join('');
+        }
+
+        function sortFlights() {
+            const sort = document.getElementById('sortFilter').value;
+            let sorted = [...flights];
+            
+            if (sort === 'time') {
+                sorted.sort((a, b) => a.scheduledDep - b.scheduledDep);
+            } else if (sort === 'airline') {
+                sorted.sort((a, b) => a.airline.localeCompare(b.airline));
+            } else if (sort === 'status') {
+                sorted.sort((a, b) => a.status.localeCompare(b.status));
+            }
+            
+            document.getElementById('allFlightsGrid').innerHTML = sorted.map(f => createFlightCard(f)).join('');
+        }
+
+        // Toast Notifications
+        function showToast(message, type = 'info') {
+            const container = document.getElementById('toastContainer');
+            const toast = document.createElement('div');
+            toast.className = `toast ${type}`;
+            
+            const icons = {
+                success: 'fa-check-circle',
+                warning: 'fa-exclamation-triangle',
+                error: 'fa-times-circle',
+                info: 'fa-info-circle'
+            };
+            
+            toast.innerHTML = `
+                <i class="fas ${icons[type]}"></i>
+                <span>${message}</span>
+            `;
+            
+            container.appendChild(toast);
+            
+            setTimeout(() => {
+                toast.style.opacity = '0';
+                toast.style.transform = 'translateX(100%)';
+                setTimeout(() => toast.remove(), 300);
+            }, 5000);
+        }
+
+        // Close modal on outside click
+        window.onclick = function(event) {
+            const modal = document.getElementById('flightModal');
+            if (event.target === modal) {
+                closeModal();
+            }
+        }
+
+        // Simulate random flight updates
+        setInterval(() => {
+            if (Math.random() > 0.7) {
+                const flight = flights[Math.floor(Math.random() * flights.length)];
+                if (flight.status === 'active' && Math.random() > 0.8) {
+                    flight.status = 'delayed';
+                    showToast(`Flight ${flight.flightNumber} is delayed`, 'warning');
+                }
+            }
+        }, 15000);
+    </script>
+</body>
+</html>
